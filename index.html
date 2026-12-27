@@ -14,7 +14,7 @@
     header {
       position: sticky; top: 0; z-index: 20; padding: 12px 16px;
       background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(12px);
-      display: flex; align-items: center; gap: 10px; border-bottom: 1px solid rgba(255,255,255,0.12);
+      display: flex; align-items: center; gap: 8px; border-bottom: 1px solid rgba(255,255,255,0.12);
     }
     .brand { font-weight: 700; font-size: 16px; color: #38bdf8; white-space: nowrap; }
     form.search-bar { flex: 1; display: flex; gap: 6px; }
@@ -23,7 +23,7 @@
       background: rgba(255,255,255,0.1); color: #fff; font-size: 14px; outline: none;
     }
     button {
-      padding: 8px 14px; border-radius: 999px; border: none; background: #38bdf8;
+      padding: 8px 12px; border-radius: 999px; border: none; background: #38bdf8;
       color: #0b0f19; font-weight: 600; font-size: 13px; cursor: pointer; white-space: nowrap;
     }
     .btn-ghost { background: rgba(255,255,255,0.12); color: #fff; }
@@ -59,6 +59,17 @@
     }
     .player-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
     audio { width: 100%; height: 34px; }
+    .modal {
+      display: none; position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,0.75);
+      align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal.open { display: flex; }
+    .modal-box {
+      background: #111827; border: 1px solid rgba(255,255,255,0.15);
+      border-radius: 20px; padding: 20px; width: 100%; max-width: 380px;
+    }
+    .bg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 12px 0; }
+    .bg-btn { height: 50px; border-radius: 10px; color: #fff; border: 1px solid rgba(255,255,255,0.3); }
   </style>
 </head>
 <body>
@@ -69,6 +80,7 @@
         <input id="search-input" type="text" placeholder="Tìm nhanh (30s)..." />
         <button type="submit">Tìm</button>
       </form>
+      <button type="button" class="btn-ghost" id="btn-bg">Nền</button>
       <button type="button" class="btn-ghost" id="btn-reset">Reset</button>
     </header>
 
@@ -78,7 +90,7 @@
       <div class="card">
         <div class="section-head"><strong>♫ Thêm link nhạc MP3</strong></div>
         <form id="mp3-form" class="form-grid">
-          <input id="mp3-url" type="text" placeholder="Link .mp3 / .m4a (vd: ./music/bai.mp3)" required />
+          <input id="mp3-url" type="text" placeholder="Link trực tiếp .mp3 / .m4a (vd: ./music/bai.mp3)" required />
           <div class="row">
             <input id="mp3-title" type="text" placeholder="Tên bài hát" />
             <button type="submit" class="btn-mp3">Thêm &amp; Phát</button>
@@ -129,12 +141,25 @@
     </footer>
   </div>
 
+  <div class="modal" id="bg-modal">
+    <div class="modal-box">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <strong>Đổi ảnh nền</strong>
+        <button type="button" class="btn-ghost" id="close-bg">Đóng</button>
+      </div>
+      <div class="bg-grid">
+        <button type="button" class="bg-btn" style="background:linear-gradient(135deg,#0f172a,#1e3a8a,#6d28d9);" data-bg="linear-gradient(135deg,#0f172a,#1e3a8a,#6d28d9)">Aurora</button>
+        <button type="button" class="bg-btn" style="background:linear-gradient(135deg,#090d16,#0f4c5c,#1b263b);" data-bg="linear-gradient(135deg,#090d16,#0f4c5c,#1b263b)">Midnight</button>
+      </div>
+      <input type="text" id="bg-url" placeholder="Dán link ảnh (.jpg/.png/.webp)..." style="width:100%; margin-bottom:8px;" />
+      <button type="button" id="apply-bg" style="width:100%; margin-bottom:10px;">Áp dụng link ảnh</button>
+      <input type="file" id="bg-file" accept="image/*" style="width:100%; font-size:12px;" />
+    </div>
+  </div>
+
   <script>
     const errBanner = document.getElementById("err-banner");
-    function showErr(msg) {
-      errBanner.style.display = "block";
-      errBanner.textContent = "Lỗi JS: " + msg;
-    }
+    function showErr(msg) { errBanner.style.display = "block"; errBanner.textContent = "Lỗi JS: " + msg; }
     window.addEventListener("error", (e) => showErr(e.message || "Lỗi không xác định"));
 
     const audio = document.getElementById("audio");
@@ -142,15 +167,13 @@
     let active = null, idx = -1;
 
     function safeLoad(key) {
-      try {
-        const v = JSON.parse(localStorage.getItem(key) || "[]");
-        return Array.isArray(v) ? v : [];
-      } catch {
-        return [];
-      }
+      try { const v = JSON.parse(localStorage.getItem(key) || "[]"); return Array.isArray(v) ? v : []; }
+      catch { return []; }
     }
-    function safeSave(key, val) {
-      try { localStorage.setItem(key, JSON.stringify(val)); } catch {}
+    function safeSave(key, val) { try { localStorage.setItem(key, JSON.stringify(val)); } catch {} }
+
+    function isHtmlPageLink(url) {
+      return /zingmp3\.vn|nhaccuatui\.com|soundcloud\.com\/[^/]+\/[^/]+$/i.test(url) && !/\.(mp3|m4a|aac|ogg|wav)(\?|$)/i.test(url);
     }
 
     function renderMp3() {
@@ -162,12 +185,7 @@
         d.className = "track" + (active === "mp3" && idx === i ? " active" : "");
         d.innerHTML = `<div class="track-info"><div class="track-title">${t.title}</div><div class="track-artist">${t.url}</div></div><button type="button" class="btn-del">Xóa</button>`;
         d.onclick = () => playMp3(i);
-        d.querySelector(".btn-del").onclick = (e) => {
-          e.stopPropagation();
-          mp3Tracks.splice(i, 1);
-          safeSave("sw_mp3", mp3Tracks);
-          renderMp3();
-        };
+        d.querySelector(".btn-del").onclick = (e) => { e.stopPropagation(); mp3Tracks.splice(i, 1); safeSave("sw_mp3", mp3Tracks); renderMp3(); };
         el.appendChild(d);
       });
     }
@@ -181,12 +199,7 @@
         d.className = "track" + (active === "yt" && idx === i ? " active" : "");
         d.innerHTML = `<div class="track-info"><div class="track-title">${t.title}</div><div class="track-artist">YouTube • ${t.id}</div></div><button type="button" class="btn-del">Xóa</button>`;
         d.onclick = () => playYt(i);
-        d.querySelector(".btn-del").onclick = (e) => {
-          e.stopPropagation();
-          ytTracks.splice(i, 1);
-          safeSave("sw_yt", ytTracks);
-          renderYt();
-        };
+        d.querySelector(".btn-del").onclick = (e) => { e.stopPropagation(); ytTracks.splice(i, 1); safeSave("sw_yt", ytTracks); renderYt(); };
         el.appendChild(d);
       });
     }
@@ -204,13 +217,18 @@
     }
 
     function playMp3(i) {
-      if (!mp3Tracks[i]) return;
+      const item = mp3Tracks[i];
+      if (!item) return;
       active = "mp3"; idx = i;
       document.getElementById("yt-iframe").src = "";
       document.getElementById("yt-player-wrap").classList.remove("show");
-      audio.src = mp3Tracks[i].url;
-      audio.play().catch(() => { document.getElementById("mp3-msg").textContent = "Trình duyệt chặn tự phát hoặc link MP3 lỗi."; });
-      document.getElementById("bar-title").textContent = "MP3: " + mp3Tracks[i].title;
+      audio.src = item.url;
+      audio.play().catch(() => {
+        document.getElementById("mp3-msg").textContent = isHtmlPageLink(item.url)
+          ? "Link ZingMP3/trang web không phải file .mp3/.m4a trực tiếp. Hãy upload file .mp3 lên repo (vd: ./music/bai.mp3)."
+          : "Không phát được link MP3 này (kiểm tra HTTPS/CORS hoặc bấm Play trên thanh dưới).";
+      });
+      document.getElementById("bar-title").textContent = "MP3: " + item.title;
       renderMp3(); renderYt(); renderItunes();
     }
 
@@ -245,6 +263,9 @@
       const url = document.getElementById("mp3-url").value.trim();
       const title = document.getElementById("mp3-title").value.trim() || "Bài MP3";
       if (!url) return;
+      document.getElementById("mp3-msg").textContent = isHtmlPageLink(url)
+        ? "Cảnh báo: đây là link trang web (.html), không phải file âm thanh trực tiếp."
+        : "";
       mp3Tracks.unshift({ url, title });
       safeSave("sw_mp3", mp3Tracks);
       playMp3(0);
@@ -267,6 +288,24 @@
       try { localStorage.removeItem("sw_mp3"); localStorage.removeItem("sw_yt"); } catch {}
       mp3Tracks = []; ytTracks = []; active = null; idx = -1;
       renderMp3(); renderYt(); renderItunes();
+    };
+
+    // Đổi nền
+    const modal = document.getElementById("bg-modal");
+    function setBg(bg) {
+      document.body.style.backgroundImage = bg;
+      try { localStorage.setItem("sw_bg", bg); } catch {}
+    }
+    try { const s = localStorage.getItem("sw_bg"); if (s) document.body.style.backgroundImage = s; } catch {}
+    document.getElementById("btn-bg").onclick = () => modal.classList.add("open");
+    document.getElementById("close-bg").onclick = () => modal.classList.remove("open");
+    document.querySelectorAll(".bg-btn").forEach(b => b.onclick = () => { setBg(b.dataset.bg); modal.classList.remove("open"); });
+    document.getElementById("apply-bg").onclick = () => { const u = document.getElementById("bg-url").value.trim(); if (u) { setBg(`url("${u}")`); modal.classList.remove("open"); } };
+    document.getElementById("bg-file").onchange = (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      const r = new FileReader();
+      r.onload = () => { setBg(`url("${r.result}")`); modal.classList.remove("open"); };
+      r.readAsDataURL(f);
     };
 
     async function search(q) {
@@ -292,9 +331,7 @@
       renderMp3();
       renderYt();
       search("Sơn Tùng M-TP");
-    } catch (e) {
-      showErr(e.message);
-    }
+    } catch (e) { showErr(e.message); }
   </script>
 </body>
 </html>
